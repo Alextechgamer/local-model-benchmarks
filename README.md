@@ -24,6 +24,8 @@ These runs used the plain prompt, without the "do not wait for approval" line th
 Measured speeds, power draw and electricity cost per page are in [`results/local-speeds.json`](results/local-speeds.json), [`results/local-power.json`](results/local-power.json) and [`results/hardware-power-cost.json`](results/hardware-power-cost.json).
 A second, test-scored local benchmark (six Python coding tasks with hidden tests, plus context sizes from 8K to 250K tokens) is in **[coding-bench/](coding-bench/REPORT.md)**.
 
+**Qwen4-35B-A3B on Windows vs Linux, same RX 7900 XT:** native Windows HIP setup, prompt-chunk and draft-head tests, and the configs and raw runs, in **[results/qwen4-windows-rx7900xt/](results/qwen4-windows-rx7900xt/README.md)**.
+
 | Run | Harness | Model | Time | Console errors | Voxels | FPS |
 |---|---|---|---|---|---|---|
 | Claude Code, run 1 | one shot | Flash-Next IQ1_M | 44m 07s (53 turns) | **0** | 16,500 | 133 |
