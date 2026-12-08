@@ -1,0 +1,61 @@
+{
+  "exe": "E:\\qwen4-win\\home\\components\\shapes\\q4_lite\\engine\\0.1.76-windows-x86_64-hip-rdna3\\strata.exe",
+  "args": [
+    "--pack",
+    "D:\\qwen4-strata\\official\\pack-Q4_K_M",
+    "--native",
+    "D:\\qwen4-strata\\official\\Qwen4-35B-A3B-Q4_K_M-trunk40.gguf",
+    "--native-dense-gguf",
+    "D:\\qwen4-strata\\official\\Qwen4-35B-A3B-Q4_K_M-trunk40.gguf",
+    "--ple-gguf",
+    "D:\\qwen4-strata\\Qwen4-35B-A3B-Q4_K_M-strata-ple-table.gguf",
+    "--expert-profile",
+    "E:\\qwen4-win\\configs\\expert-profile-40x256.bin",
+    "--expert-cache",
+    "5900",
+    "--prefill",
+    "auto:32768",
+    "--vram-reserve-mib",
+    "512",
+    "--spec",
+    "3",
+    "--max-context",
+    "131072",
+    "--pcie-frac",
+    "0.30",
+    "--mtp",
+    "D:\\qwen4-strata\\official\\mtp\\rt",
+    "--spec-min-p",
+    "0.3",
+    "--vision"
+  ],
+  "cwd": "E:\\qwen4-win\\home\\terminal\\0.1.76",
+  "tokenizer": "D:\\qwen4-strata\\official\\pack-Q4_K_M\\tokenizer",
+  "model_name": "qwen4-35b-a3b-ud-q4_k_xl",
+  "arch": "qwen4exp_q4_lite",
+  "log": "E:\\qwen4-win\\logs\\test-pf32768-mp03.engine.log",
+  "lib_dirs": [
+    "E:\\qwen4-win\\home\\components\\shapes\\q4_lite\\engine\\0.1.76-windows-x86_64-hip-rdna3",
+    "E:\\qwen4-win\\home\\components\\shapes\\q4_lite\\engine\\0.1.76-windows-x86_64-hip-rdna3\\rocm\\bin"
+  ],
+  "host": "127.0.0.1",
+  "port": 18082,
+  "effort": "high",
+  "thinking": "on",
+  "backend": "hip",
+  "env": {
+    "STRATA_ROUTE_WIN": "1",
+    "STRATA_QSA_ROWS": "1",
+    "STRATA_VERIFY_QDEDUP": "1",
+    "STRATA_MTP_HIP_PRIO": "1",
+    "STRATA_ATTN_PRE75": "1"
+  },
+  "vision": {
+    "exe": "E:\\qwen4-win\\home\\components\\shapes\\q4_lite\\engine\\0.1.76-windows-x86_64-hip-rdna3\\strata-vision.exe",
+    "mmproj": "D:\\qwen4-strata\\official\\vision\\mmproj-BF16.gguf",
+    "model": "D:\\qwen4-strata\\official\\Qwen4-35B-A3B-Q4_K_M-trunk40.gguf",
+    "gpu": false,
+    "max_tokens": 1024,
+    "threads": 8
+  }
+}

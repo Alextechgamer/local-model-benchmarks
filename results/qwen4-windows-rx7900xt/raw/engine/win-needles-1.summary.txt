@@ -1,0 +1,21 @@
+[strata] 2026-12-08 00:27:50 engine started: E:\qwen4-win\home\components\shapes\q4_lite\engine\0.1.76-windows-x86_64-hip-rdna3\strata.exe --serve --pack D:\qwen4-strata\official\pack-Q4_K_M --native D:\qwen4-strata\official\Qwen4-35B-A3B-Q4_K_M-trunk40.gguf --native-dense-gguf D:\qwen4-strata\official\Qwen4-35B-A3B-Q4_K_M-trunk40.gguf --ple-gguf D:\qwen4-strata\Qwen4-35B-A3B-Q4_K_M-strata-ple-table.gguf --expert-profile E:\qwen4-win\configs\expert-profile-40x256.bin --expert-cache 5900 --prefill auto --vram-reserve-mib 1280 --spec 3 --max-context 131072 --pcie-frac 0.30 --mtp D:\qwen4-strata\official\mtp\rt --spec-min-p 0.2 --vision --conversation-cache-min-free-mib 8192
+strata generate: --ple-io ram chosen by the residency policy (the table is 13.1 GiB, the expert arena still to fill 18.2 GiB and 41.9 GiB of RAM is available; STRATA_PLE_AUTO_RAM=0 keeps the direct reads, --ple-io direct forces them)
+strata generate: PLE table locked in RAM (--ple-io ram chosen by the residency policy) in 38.5 s
+strata: Windows budgets 19652 of this card's 20464 MiB for this process; free VRAM is counted within that (STRATA_WDDM_BUDGET=0: off)
+strata generate: GPU 0: AMD Radeon RX 7900 XT (gfx1100)
+prefill gemm: hipBLASLt tuning enabled (32 rows, gfx1100, version 100500)
+strata generate: expert cache 5886 slots, 10.44 GiB of VRAM; policy is
+strata serve: Windows commit: 21.3 GiB left of a 103.0 GiB limit (RAM + page file); the page files may grow by 0.1 GiB more
+strata: STRATA_HIP_WMMA: the prompt attention on matrix cores on (gfx1100)
+strata serve: prompt chunk auto: 6144 tokens, a 96-slot ring
+strata serve: the prompt path borrows 1192 CUDA0 cache slots (2.11 GiB)
+prefill gemm: hipBLASLt tuning enabled (32 rows, gfx1100, version 100500)
+strata serve: 588 MiB of VRAM free with everything loaded
+strata serve: prompt 8204 tokens = 0 reused + 8204 read in 3542 ms (2316.1 tok/s), 65 generated in 547 ms (118.7 tok/s), drafts accepted 43 of 51, 1 checkpoints
+strata serve: prompt 8204 tokens = 8200 reused + 4 read in 26 ms (153.0 tok/s), 84 generated in 542 ms (155.0 tok/s), drafts accepted 56 of 67, 1 checkpoints
+strata serve: prompt 95119 tokens = 0 reused + 95119 read in 37295 ms (2550.5 tok/s), 80 generated in 457 ms (175.1 tok/s), drafts accepted 54 of 63, 6 checkpoints
+strata serve: prompt 95119 tokens = 95115 reused + 4 read in 24 ms (164.1 tok/s), 83 generated in 454 ms (182.6 tok/s), drafts accepted 56 of 68, 6 checkpoints
+strata serve: prompt 8310 tokens = 0 reused + 8310 read in 3457 ms (2403.7 tok/s), 69 generated in 378 ms (182.5 tok/s), drafts accepted 46 of 56, 1 checkpoints
+strata serve: prompt 8310 tokens = 8306 reused + 4 read in 24 ms (166.9 tok/s), 65 generated in 351 ms (185.0 tok/s), drafts accepted 43 of 54, 1 checkpoints
+strata serve: prompt 94991 tokens = 0 reused + 94991 read in 36780 ms (2582.7 tok/s), 80 generated in 425 ms (188.0 tok/s), drafts accepted 54 of 61, 6 checkpoints
+strata serve: prompt 94991 tokens = 94987 reused + 4 read in 26 ms (156.8 tok/s), 74 generated in 425 ms (174.2 tok/s), drafts accepted 48 of 62, 6 checkpoints
