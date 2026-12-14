@@ -16,7 +16,13 @@ from pathlib import Path
 import page_check
 
 ROOT = Path(__file__).parent
-BASE = (ROOT / "pagoda-local-input.txt").read_text(encoding="utf-8", errors="replace")
+
+
+def base_prompt() -> str:
+    """The pagoda prompt (read when a run starts, so importing this module needs no input file)."""
+    return (ROOT / "pagoda-local-input.txt").read_text(encoding="utf-8", errors="replace")
+
+
 APPROVAL = "\nDo not wait for approval of a design or plan: nobody is available to answer. Go straight to building and finish in this one run."
 BUILD_IN_PARTS = """
 HOW TO BUILD (important, your reply budget is limited and thinking counts against it):
@@ -31,8 +37,21 @@ MODELS = [  # (folder name, model, extra opencode args, build in parts)
     ("nemoultra", "nemotron-3-ultra-free", [], True), ("nemolight", "nemotron-3.5-lightning-free", [], False),
     ("ling31", "ling-3.1-flash-free", [], True), ("ling30", "ling-3.0-flash-fin-free", [], True),
 ]
-BASH = shutil.which("bash") or r"C:\Program Files\Gitinash.exe"
 MAX_ATTEMPTS, ATTEMPT_CAP, MODEL_CAP = 4, 1500, 2700
+BASH = None   # resolved by find_bash() before any worker starts
+
+
+def find_bash() -> str | None:
+    """bash on PATH, else Git for Windows' bash.exe under Program Files; None if neither exists."""
+    found = shutil.which("bash")
+    if found:
+        return found
+    for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramW6432"), r"C:\Program Files"):
+        if base:
+            candidate = Path(base, "Git", "bin", "bash.exe")
+            if candidate.is_file():
+                return str(candidate)
+    return None
 
 
 def run_opencode(folder: Path, name: str, model: str, extra: list, prompt: str, cont: bool, n: int) -> dict:
@@ -79,7 +98,7 @@ def drive(spec) -> dict:
     (ROOT / f"pagoda-{name}-r4-stream.jsonl").write_bytes(b"")
     (folder / "opencode.json").write_text((ROOT / "pagoda-luna" / "opencode.json").read_text())
     page = folder / "pagoda.html"; log = []; t_start = time.time()
-    prompt = BASE + APPROVAL + (BUILD_IN_PARTS if parts else "")
+    prompt = base_prompt() + APPROVAL + (BUILD_IN_PARTS if parts else "")
     for n in range(1, MAX_ATTEMPTS + 1):
         log.append(run_opencode(folder, name, model, extra, prompt, n > 1, n))
         err = last_stream_error(name)
@@ -117,6 +136,9 @@ def browser_errors(name: str) -> tuple[list | None, dict]:
 
 
 if __name__ == "__main__":
+    BASH = find_bash()
+    if not BASH:
+        sys.exit("bash not found: put Git Bash on PATH or install Git for Windows (Program Files\\Git\\bin\\bash.exe)")
     with ThreadPoolExecutor(3) as ex:
         results = list(ex.map(drive, MODELS))
     for r in results:  # sequential: check_page.py uses a fixed debugging port
