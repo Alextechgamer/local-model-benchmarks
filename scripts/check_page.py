@@ -1,12 +1,13 @@
 """Load a pagoda.html in headless Brave over the DevTools protocol and report what actually happens.
 
-usage: python check_page.py <label> <path-to-html>
-Writes shots/<label>-day.png, shots/<label>-night.png and shots/<label>.json (console errors, voxel count, UI, FPS).
+usage: python check_page.py <label> <path-to-html> [preset ...] [--out <report.json>]
+Writes shots/<label>-day.png, shots/<label>-night.png and the report (console errors, voxel count, UI, FPS) to --out,
+or to shots/<label>.json without it. The report records the SHA-256 of the page it checked (page_sha256) and is written
+only when the check finishes, in one step; a failed check exits nonzero and writes no report.
+Use page_check.fresh_check rather than calling this directly: it gives each attempt its own report path.
 """
-import asyncio, base64, json, os, subprocess, sys, tempfile, time, urllib.request
+import asyncio, base64, hashlib, json, os, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
-
-import websockets
 
 BRAVE = r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe"
 ROOT = Path(__file__).parent
@@ -41,12 +42,24 @@ NIGHT = r"""
 """
 
 
-async def main(label: str, html: Path) -> None:
+def parse_args(argv: list) -> tuple:
+    """(label, html, presets, report path or None) from the command line."""
+    args, report = list(argv), None
+    if "--out" in args:
+        i = args.index("--out")
+        report = Path(args[i + 1]); del args[i:i + 2]
+    return args[0], Path(args[1]), args[2:], report
+
+
+async def main(label: str, html: Path, presets: list = (), report: Path | None = None) -> None:
+    import websockets              # imported here so parse_args can be used without it
+    page_sha = hashlib.sha256(html.read_bytes()).hexdigest()
     prof = tempfile.mkdtemp(prefix="pagoda-check-")
     proc = subprocess.Popen([BRAVE, "--headless=new", f"--remote-debugging-port={PORT}", f"--user-data-dir={prof}",
                              "--no-first-run", "--disable-extensions", "--window-size=1600,900", "about:blank"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    out = {"label": label, "file_kb": round(html.stat().st_size / 1024, 1), "console_errors": [], "console_warnings": [],
+    out = {"label": label, "page_path": str(html.resolve()), "page_sha256": page_sha,
+           "file_kb": round(html.stat().st_size / 1024, 1), "console_errors": [], "console_warnings": [],
            "exceptions": [], "logs": []}
     try:
         for _ in range(60):
@@ -92,7 +105,7 @@ async def main(label: str, html: Path) -> None:
             out["page"] = json.loads(r["result"]["value"]) if r.get("result", {}).get("value") else r
             shot = await call("Page.captureScreenshot", format="png")
             (ROOT / "shots" / f"{label}-day.png").write_bytes(base64.b64decode(shot["data"]))
-            for preset in sys.argv[3:]:      # optional: click camera preset buttons by their text and shoot each
+            for preset in presets:           # optional: click camera preset buttons by their text and shoot each
                 await call("Runtime.evaluate", returnByValue=True, expression=
                            "(() => { const b = [...document.querySelectorAll('button')].find(b => b.innerText.trim() === "
                            + json.dumps(preset) + "); if (b) b.click(); return !!b; })()")
@@ -111,9 +124,12 @@ async def main(label: str, html: Path) -> None:
     finally:
         proc.terminate()
     out["logs"] = out["logs"][:12]
-    (ROOT / "shots" / f"{label}.json").write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
+    report = report or ROOT / "shots" / f"{label}.json"
+    tmp = report.with_name(report.name + ".partial")
+    tmp.write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, report)
     print(json.dumps(out, indent=1)[:3500])
 
 
 if __name__ == "__main__":
-    asyncio.run(main(sys.argv[1], Path(sys.argv[2])))
+    asyncio.run(main(*parse_args(sys.argv[1:])))

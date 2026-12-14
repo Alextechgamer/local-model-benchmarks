@@ -3,10 +3,15 @@
 usage: .chk/Scripts/python.exe collect_r4.py [--no-check]
 A page counts wherever the model left it: pagoda.html, any other .html in its folder, or an HTML block in its
 chat reply (saved as pagoda.html, since the prompt asks for "the complete HTML file in one code block").
-Writes r4-results.json; check_page.py writes shots/<label>-day.png, -pond.png, -night.png and shots/<label>.json.
+Writes r4-results.json; check_page.py writes shots/<label>-day.png, -pond.png, -night.png and a report per check.
+Each page gets a fresh browser check (page_check.fresh_check): a check that fails or exits nonzero gives check = failed
+and no metrics, never an older report's. With --no-check the saved report is used only if it is for this same page
+(column "check" says cached / stale / missing).
 """
-import json, re, subprocess, sys
+import json, re, sys
 from pathlib import Path
+
+import page_check
 
 ROOT = Path(__file__).parent
 MODELS = [("pickle", "big-pickle"), ("exo", "exo-free"), ("ling30", "ling-3.0-flash-fin-free"),
@@ -54,39 +59,34 @@ def find_page(folder: Path, text: str) -> tuple[Path | None, str]:
     return None, "none"
 
 
-rows = []
-for name, model in MODELS:
+def build_row(name: str, model: str, fresh: bool = True, root: Path = ROOT) -> dict:
     label = f"{name}-r4"
-    folder = ROOT / f"pagoda-{label}"
-    timing = ROOT / f"pagoda-{label}-time.txt"
+    folder = root / f"pagoda-{label}"
+    timing = root / f"pagoda-{label}-time.txt"
     m = re.search(r"exit (\d+) elapsed (\d+)", timing.read_text()) if timing.exists() else None
-    s = read_stream(ROOT / f"pagoda-{label}-stream.jsonl")
+    s = read_stream(root / f"pagoda-{label}-stream.jsonl")
     page, source = find_page(folder, "\n".join(s.pop("text")))
     row = {"label": label, "model": model, "exit": int(m[1]) if m else None, "secs": int(m[2]) if m else None,
            "page": source, **s}
     if page:
         row["kb"] = round(page.stat().st_size / 1024, 1)
-        if "--no-check" not in sys.argv:
-            subprocess.run([sys.executable, str(ROOT / "check_page.py"), label, str(page), "Pond"],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
-        chk = ROOT / "shots" / f"{label}.json"
-        if chk.exists():
-            c = json.loads(chk.read_text(encoding="utf-8")); p = c.get("page") or {}
-            vox = [int(n.replace(",", "")) for t in [p.get("text", ""), *c.get("logs", [])]
-                   for n in re.findall(r"\d[\d,]{3,6}", t) if 5000 <= int(n.replace(",", "")) <= 60000]
-            row.update(errors=len(c["console_errors"]) + len(c["exceptions"]), first_error=(c["exceptions"] + c["console_errors"] + [None])[0],
-                       canvases=len(p.get("canvases", [])), sliders=p.get("sliders"), checkboxes=p.get("checkboxes"),
-                       buttons=len(p.get("buttons", [])), voxels=vox[0] if vox else None, title=p.get("hasJapaneseTitle"),
-                       loading_stuck=p.get("loadingVisible"), fps=c.get("measured_fps_headless"))
-    rows.append(row)
+        row.update(page_check.check_row(label, page, fresh, root))
+    return row
 
-(ROOT / "r4-results.json").write_text(json.dumps(rows, indent=1, ensure_ascii=False), encoding="utf-8")
-cols = ["model", "exit", "secs", "steps", "tools", "out_tokens", "reasoning_tokens", "last_reason", "page", "kb", "errors",
-        "canvases", "voxels", "sliders", "checkboxes", "buttons", "title", "loading_stuck", "fps"]
-print(" | ".join(cols))
-for r in rows:
-    print(" | ".join("" if r.get(c) is None else str(r[c]) for c in cols))
-for r in rows:
-    for k in ("error", "first_error"):
-        if r.get(k):
-            print(f"{r['model']} {k}: {r[k][:200]}")
+
+def main() -> None:
+    rows = [build_row(name, model, fresh="--no-check" not in sys.argv) for name, model in MODELS]
+    (ROOT / "r4-results.json").write_text(json.dumps(rows, indent=1, ensure_ascii=False), encoding="utf-8")
+    cols = ["model", "exit", "secs", "steps", "tools", "out_tokens", "reasoning_tokens", "last_reason", "page", "kb",
+            "check", "errors", "canvases", "voxels", "sliders", "checkboxes", "buttons", "title", "loading_stuck", "fps"]
+    print(" | ".join(cols))
+    for r in rows:
+        print(" | ".join("" if r.get(c) is None else str(r[c]) for c in cols))
+    for r in rows:
+        for k in ("error", "first_error", "check_error"):
+            if r.get(k):
+                print(f"{r['model']} {k}: {r[k][:200]}")
+
+
+if __name__ == "__main__":
+    main()

@@ -13,6 +13,8 @@ import json, os, re, shutil, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import page_check
+
 ROOT = Path(__file__).parent
 BASE = (ROOT / "pagoda-local-input.txt").read_text(encoding="utf-8", errors="replace")
 APPROVAL = "\nDo not wait for approval of a design or plan: nobody is available to answer. Go straight to building and finish in this one run."
@@ -100,14 +102,18 @@ def drive(spec) -> dict:
     return {"name": name, "model": model, "attempts": log, "secs": round(time.time() - t_start)}
 
 
-def browser_errors(name: str) -> tuple[list, dict]:
+def browser_errors(name: str) -> tuple[list | None, dict]:
+    """(errors, check) from a fresh browser check of this page; errors is None when the check itself failed
+    (check["reason"] says why), so an older report is never used."""
     page = ROOT / f"pagoda-{name}-r4" / "pagoda.html"
-    subprocess.run([sys.executable, str(ROOT / "check_page.py"), f"{name}-r4", str(page), "Pond"], capture_output=True, timeout=300)
-    c = json.loads((ROOT / "shots" / f"{name}-r4.json").read_text(encoding="utf-8"))
+    chk = page_check.fresh_check(f"{name}-r4", page, ("Pond",), ROOT)
+    if chk["status"] != "ok":
+        return None, chk
+    c = chk["report"]
     errs = c["console_errors"] + c["exceptions"]
     if not c.get("page", {}).get("canvases"):
         errs.append("no <canvas> was created: the scene never rendered")
-    return errs, c
+    return errs, chk
 
 
 if __name__ == "__main__":
@@ -119,7 +125,11 @@ if __name__ == "__main__":
         for rnd in range(2):
             if not page.exists() or syntax_problem(page):
                 break
-            errs, c = browser_errors(r["name"]); r["browser_rounds"].append({"errors": errs[:4]})
+            errs, chk = browser_errors(r["name"])
+            if errs is None:              # the check itself failed: nothing to feed back, no metrics
+                r["browser_rounds"].append({"check_failed": chk["reason"], "page_sha256": chk["page_sha256"]})
+                break
+            r["browser_rounds"].append({"errors": errs[:4], "page_sha256": chk["page_sha256"]})
             if not errs or rnd == 1:
                 break
             fb = "Opening pagoda.html in a real browser gave these errors:\n" + "\n".join(f"- {e[:300]}" for e in errs[:5]) + \
