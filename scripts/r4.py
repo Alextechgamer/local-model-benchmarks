@@ -7,6 +7,10 @@ Fixes (applied per model):
     inspect the file and continue, instead of starting over.
   - "page with a syntax error" (nemotron-lightning): node --check on the module script; the exact error goes back to the model.
   - after all runs, a browser check; console errors / exceptions / no canvas go back to the model once, then it is re-checked.
+Each trial starts in a clean pagoda-<name>-r4 folder: a folder and stream left by an earlier trial are kept as
+pagoda-<name>-r4.prev<N> (stream as stream.jsonl inside it) and never reused. Retries within one trial continue in the
+same folder. A trial counts (ok = true) only when the last opencode run exited 0 without a stream error and left a
+pagoda.html written during this trial that passes node --check; the browser rounds run only for such trials.
 usage: .chk/Scripts/python.exe r4.py
 """
 import json, os, re, shutil, subprocess, sys, tempfile, time
@@ -61,11 +65,14 @@ def run_opencode(folder: Path, name: str, model: str, extra: list, prompt: str, 
     t0 = time.time()
     with open(ROOT / f"pagoda-{name}-r4-stream.jsonl", "ab") as out:
         try:
-            subprocess.run(cmd, cwd=folder, stdout=out, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, env=env, timeout=ATTEMPT_CAP)
+            rc = subprocess.run(cmd, cwd=folder, stdout=out, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, env=env,
+                                timeout=ATTEMPT_CAP).returncode
             timed_out = False
         except subprocess.TimeoutExpired:
-            timed_out = True
-    return {"attempt": n, "secs": round(time.time() - t0), "timed_out": timed_out}
+            rc, timed_out = None, True
+        except OSError as e:                     # bash or opencode could not be started at all
+            rc, timed_out = f"launch failed: {e}", False
+    return {"attempt": n, "secs": round(time.time() - t0), "timed_out": timed_out, "exit": rc}
 
 
 def last_stream_error(name: str) -> str | None:
@@ -92,33 +99,62 @@ def syntax_problem(page: Path) -> str | None:
     return None if r.returncode == 0 else r.stderr.strip()[:900]
 
 
+def start_trial(name: str) -> tuple[Path, Path | None]:
+    """A clean folder and an empty stream for a new trial. Whatever an earlier trial left is moved, not reused:
+    the folder becomes pagoda-<name>-r4.prev<N> and its stream goes inside it as stream.jsonl."""
+    folder, stream = ROOT / f"pagoda-{name}-r4", ROOT / f"pagoda-{name}-r4-stream.jsonl"
+    kept = None
+    if folder.exists() or stream.exists():
+        n = 1
+        while (ROOT / f"pagoda-{name}-r4.prev{n}").exists():
+            n += 1
+        kept = ROOT / f"pagoda-{name}-r4.prev{n}"
+        if folder.exists():
+            folder.rename(kept)
+        else:
+            kept.mkdir()
+        if stream.exists():
+            stream.rename(kept / "stream.jsonl")
+    folder.mkdir()
+    stream.write_bytes(b"")
+    return folder, kept
+
+
 def drive(spec) -> dict:
     name, model, extra, parts = spec
-    folder = ROOT / f"pagoda-{name}-r4"; folder.mkdir(exist_ok=True)
-    (ROOT / f"pagoda-{name}-r4-stream.jsonl").write_bytes(b"")
+    folder, kept = start_trial(name)
     (folder / "opencode.json").write_text((ROOT / "pagoda-luna" / "opencode.json").read_text())
-    page = folder / "pagoda.html"; log = []; t_start = time.time()
+    page = folder / "pagoda.html"; log = []; t_start = time.time(); ok = False
     prompt = base_prompt() + APPROVAL + (BUILD_IN_PARTS if parts else "")
     for n in range(1, MAX_ATTEMPTS + 1):
         log.append(run_opencode(folder, name, model, extra, prompt, n > 1, n))
         err = last_stream_error(name)
+        rc = log[-1]["exit"]
+        exit_problem = None if rc == 0 else ("timed out" if log[-1]["timed_out"] else
+                                             rc if isinstance(rc, str) else f"opencode exited with code {rc}")
         problem = None
         if not page.exists():
             problem = "pagoda.html does not exist in the current directory yet."
+        elif page.stat().st_mtime < t_start - 2:
+            problem = "pagoda.html was not written in this run."
         elif (p := syntax_problem(page)):
             problem = f"pagoda.html has a JavaScript syntax error (node --check says):\n{p}"
-        log[-1]["stream_error"] = err; log[-1]["problem"] = problem
-        if not problem and not err:
+        log[-1].update(stream_error=err, exit_problem=exit_problem, problem=problem)
+        if not problem and not err and not exit_problem:
+            ok = True
             break
         if err and err.startswith(("410", "400", "404")) and not page.exists():
             break  # the service itself refuses this model: nothing to repair
         if time.time() - t_start > MODEL_CAP:
             break
-        prompt = ("Your previous turn was cut off" + (f" ({err})" if err else "") + ". " if err or not problem else "") + \
+        cut = err or exit_problem
+        prompt = (f"Your previous turn was cut off ({cut}). " if cut else "") + \
                  (problem + "\n" if problem else "") + \
                  "Look at the current directory (ls, wc -l pagoda.html), then continue building or repairing pagoda.html until the complete page exists and passes node --check. " \
                  "Keep thinking short and write the file in parts."
-    return {"name": name, "model": model, "attempts": log, "secs": round(time.time() - t_start)}
+    return {"name": name, "model": model, "ok": ok, "attempts": log, "secs": round(time.time() - t_start),
+            "page_sha256": page_check.page_hash(page) if ok else None,
+            "previous_trial_kept_as": kept.name if kept else None}
 
 
 def browser_errors(name: str) -> tuple[list | None, dict]:
@@ -145,7 +181,7 @@ if __name__ == "__main__":
         page = ROOT / f"pagoda-{r['name']}-r4" / "pagoda.html"
         r["browser_rounds"] = []
         for rnd in range(2):
-            if not page.exists() or syntax_problem(page):
+            if not r["ok"] or not page.exists() or syntax_problem(page):
                 break
             errs, chk = browser_errors(r["name"])
             if errs is None:              # the check itself failed: nothing to feed back, no metrics
@@ -157,6 +193,7 @@ if __name__ == "__main__":
             fb = "Opening pagoda.html in a real browser gave these errors:\n" + "\n".join(f"- {e[:300]}" for e in errs[:5]) + \
                  "\nFix them with small edits to pagoda.html (read the relevant part first), run node --check, and finish."
             spec = next(m for m in MODELS if m[0] == r["name"])
-            run_opencode(page.parent, r["name"], spec[1], spec[2], fb, True, 90 + rnd)
+            fix = run_opencode(page.parent, r["name"], spec[1], spec[2], fb, True, 90 + rnd)
+            r["browser_rounds"][-1]["fix_run"] = fix
     (ROOT / "r4-results.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
     print("R4 DONE")
